@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>わたがし 呼び出し</title>
+<style>
+  body { font-family: sans-serif; margin: 0; color: #18181b; background: #f4f4f5; text-align: center; }
+  body.ready { background: #dc2626; color: #fff; }
+  .head { background: #18181b; color: #fff; padding: 18px 10px; font-size: 22px; font-weight: 700; }
+  .label { margin-top: 36px; font-size: 20px; color: #555; }
+  body.ready .label { color: #fff; }
+  .num { font-size: 120px; font-weight: 800; line-height: 1.1; }
+  .wait { font-size: 20px; margin-top: 10px; }
+  .done { margin: 30px auto; max-width: 420px; font-size: 16px; color: #555; }
+  body.ready .done { color: #fff; }
+  .done span { display: inline-block; background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 4px 10px; margin: 3px; color: #18181b; }
+  .note { font-size: 14px; color: #888; margin-top: 24px; }
+  body.ready .note { color: #fff; }
+  .mine { margin: 34px auto 0; max-width: 420px; padding: 18px; background: #fff; border-radius: 14px; }
+  body.ready .mine { color: #18181b; }
+  .mine .t { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+  .mine .row { display: flex; gap: 8px; justify-content: center; }
+  .mine input { font: inherit; font-size: 22px; width: 110px; text-align: center; padding: 8px; border: 2px solid #d4d4d8; border-radius: 10px; }
+  .mine button { font: inherit; font-size: 18px; font-weight: 700; padding: 8px 16px; border: none; border-radius: 10px; background: #18181b; color: #fff; }
+  .mine .st { margin-top: 12px; font-size: 18px; min-height: 24px; }
+</style>
+</head>
+<body>
+  <div class="head">わたがし</div>
+  <div class="label">呼び出し中の番号</div>
+  <div class="num" id="calling">-</div>
+  <div class="wait" id="waiting"></div>
+  <div class="done" id="done"></div>
+
+  <div class="mine">
+    <div class="t">自分の整理券番号</div>
+    <div class="row">
+      <input type="number" id="mynum" min="1" max="99" inputmode="numeric" placeholder="番号">
+      <button onclick="setMine()">この番号で待つ</button>
+    </div>
+    <div class="st" id="mystatus"></div>
+  </div>
+
+  <div class="note">この画面は10秒ごとに自動で新しくなります。自分の番号を入れておくと、呼ばれたときに音と振動で知らせます（画面を開いたままにしてください）</div>
+
+<script>
+  var API = 'https://script.google.com/macros/s/AKfycbx-VRM36kXevkw-JE4XxomOIKKXa4xX-fWsNcA6kKH7HFXuWbbEqQteIUqcfTqgexs08g/exec?mode=json';
+  var seq = 0;
+  var myNum = Number(localStorage.getItem('watagashiMyNum') || 0);
+  var alertedFor = 0;
+  var audioCtx = null;
+  var lastData = null;
+
+  if (myNum > 0) document.getElementById('mynum').value = myNum;
+
+  function setMine() {
+    var v = Number(document.getElementById('mynum').value);
+    if (!(v >= 1)) { document.getElementById('mystatus').textContent = '番号を入れてください'; return; }
+    myNum = v;
+    alertedFor = 0;
+    localStorage.setItem('watagashiMyNum', v);
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+    document.getElementById('mystatus').textContent = v + '番で待っています';
+    if (lastData) checkMine(lastData);
+  }
+
+  function beep() {
+    if (!audioCtx) return;
+    try {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      for (var i = 0; i < 3; i++) {
+        var o = audioCtx.createOscillator();
+        var g = audioCtx.createGain();
+        o.connect(g); g.connect(audioCtx.destination);
+        o.frequency.value = 880;
+        var t = audioCtx.currentTime + i * 0.35;
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.exponentialRampToValueAtTime(0.4, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        o.start(t); o.stop(t + 0.3);
+      }
+    } catch (e) {}
+  }
+
+  function fireAlert() {
+    beep();
+    if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 300]);
+    notifyBar();
+  }
+
+  function notifyBar() {
+    var title = 'わたがし';
+    var opts = { body: 'お待たせしました。' + myNum + '番の方、できあがりました', tag: 'watagashi-ready', vibrate: [300, 100, 300] };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready.then(function (reg) {
+        reg.showNotification(title, opts);
+      }).catch(function () {});
+    } else if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification(title, opts); } catch (e) {}
+    }
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+
+  function checkMine(d) {
+    var st = document.getElementById('mystatus');
+    if (!myNum) return;
+    var ready = (d.done && d.done.indexOf(myNum) >= 0) || (d.calling > myNum);
+    if (ready) {
+      document.body.classList.add('ready');
+      st.textContent = 'お待たせしました！ ' + myNum + '番、できあがりました';
+      if (alertedFor !== myNum) { alertedFor = myNum; fireAlert(); }
+    } else {
+      document.body.classList.remove('ready');
+      var left = myNum - d.calling;
+      if (d.calling > 0 && left <= 2 && left > 0) st.textContent = myNum + '番、もうすぐです';
+      else st.textContent = myNum + '番で待っています';
+    }
+  }
+
+  function render(d) {
+    lastData = d;
+    document.getElementById('calling').textContent = d.calling > 0 ? d.calling : '-';
+    document.getElementById('waiting').textContent = '待っている人: ' + d.waiting + '人';
+    var box = document.getElementById('done');
+    box.innerHTML = '';
+    if (d.done && d.done.length) {
+      box.innerHTML = 'できあがった番号<br>' + d.done.map(function (n) {
+        return '<span>' + n + '番</span>';
+      }).join('');
+    }
+    checkMine(d);
+  }
+
+  function load() {
+    var name = 'watagashiCb' + (++seq);
+    var s = document.createElement('script');
+    var done = false;
+    window[name] = function (d) {
+      done = true;
+      render(d);
+      cleanup();
+    };
+    function cleanup() {
+      try { delete window[name]; } catch (e) { window[name] = undefined; }
+      if (s.parentNode) s.parentNode.removeChild(s);
+    }
+    s.onerror = cleanup;
+    s.src = API + '&callback=' + name + '&t=' + new Date().getTime();
+    document.body.appendChild(s);
+    setTimeout(function () { if (!done) cleanup(); }, 15000);
+  }
+
+  load();
+  setInterval(load, 10000);
+</script>
+</body>
+</html>
