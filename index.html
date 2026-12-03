@@ -48,11 +48,31 @@
   var API = 'https://script.google.com/macros/s/AKfycbx-VRM36kXevkw-JE4XxomOIKKXa4xX-fWsNcA6kKH7HFXuWbbEqQteIUqcfTqgexs08g/exec?mode=json';
   var seq = 0;
   var myNum = Number(localStorage.getItem('watagashiMyNum') || 0);
+  // 整理券のQRから来たときは、その番号でそのまま待つ（QRは番号ごとに1つ、使い回し）
+  var qrNum = Number(new URLSearchParams(location.search).get('n') || 0);
+  if (qrNum >= 1 && qrNum <= 99) {
+    myNum = qrNum;
+    localStorage.setItem('watagashiMyNum', qrNum);
+  }
   var alertedFor = 0;
   var audioCtx = null;
   var lastData = null;
 
   if (myNum > 0) document.getElementById('mynum').value = myNum;
+  if (qrNum >= 1 && qrNum <= 99) {
+    document.getElementById('mystatus').textContent = qrNum + '番で待っています';
+  }
+
+  // QRで開いた場合はボタンを押していないので、最初のタップで音と通知の準備をする
+  function prepAlert() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  }
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+  }
+  document.addEventListener('pointerdown', prepAlert, { once: true });
 
   function setMine() {
     var v = Number(document.getElementById('mynum').value);
